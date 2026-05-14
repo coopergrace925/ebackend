@@ -1,3 +1,81 @@
+# Dependencies
+prompt.txt
 /node_modules
-/.env
-/demo.json
+node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env.test
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# Test coverage
+coverage/
+*.lcov
+.nyc_output
+
+# Build outputs
+dist/
+build/
+out/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Database files
+*.sqlite
+*.sqlite3
+*.db
+
+# Prisma
+prisma/migrations/
+!prisma/migrations/.gitkeep
+
+# Uploads (user-generated content)
+uploads/
+
+# Cache
+.cache/
+.parcel-cache/
+
+# GitNexus
+.gitnexus/
+
+# Claude AI
+.claude/
+
+# Documentation files (project-specific)
+AGENTS.md
+CLAUDE.md
+prompt.txt
+
+# Jest
+jest.config.js
+
+# Demo files
+demo.json
