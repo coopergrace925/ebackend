@@ -1,54 +1,84 @@
 import { catchAsyncError } from "../../utils/catchAsyncError.js";
 import { AppError } from "../../utils/AppError.js";
-import { deleteOne } from "../../handlers/factor.js";
 import { ApiFeatures } from "../../utils/ApiFeatures.js";
-import { userModel } from "../../../Database/models/user.model.js";
+import { prisma } from "../../../Database/dbConnection.js";
 import bcrypt from "bcrypt";
 
 const addUser = catchAsyncError(async (req, res, next) => {
-  const addUser = new userModel(req.body);
-  await addUser.save();
+  const hashedPassword = bcrypt.hashSync(req.body.password, 8);
+  const addUser = await prisma.user.create({
+    data: {
+      ...req.body,
+      password: hashedPassword,
+      role: req.body.role?.toUpperCase() || 'USER'
+    }
+  });
 
   res.status(201).json({ message: "success", addUser });
 });
 
 const getAllUsers = catchAsyncError(async (req, res, next) => {
-  let apiFeature = new ApiFeatures(userModel.find(), req.query)
+  let apiFeature = new ApiFeatures(prisma.user, req.query)
     .pagination()
     .fields()
     .filteration()
     .search()
     .sort();
+  
   const PAGE_NUMBER = apiFeature.queryString.page * 1 || 1;
-  const getAllUsers = await apiFeature.mongooseQuery;
+  const getAllUsers = await apiFeature.prismaQuery({
+    where: { deletedAt: null }
+  });
 
   res.status(201).json({ page: PAGE_NUMBER, message: "success", getAllUsers });
 });
 
 const updateUser = catchAsyncError(async (req, res, next) => {
   const { id } = req.params;
-  const updateUser = await userModel.findByIdAndUpdate(id, req.body, {
-    new: true,
-  });
+  
+  const updateData = { ...req.body };
+  if (updateData.password) {
+    updateData.password = bcrypt.hashSync(updateData.password, 8);
+  }
+  if (updateData.role) {
+    updateData.role = updateData.role.toUpperCase();
+  }
+
+  const updateUser = await prisma.user.update({
+    where: { id, deletedAt: null },
+    data: updateData
+  }).catch(() => null);
 
   updateUser && res.status(201).json({ message: "success", updateUser });
-
   !updateUser && next(new AppError("User was not found", 404));
 });
 
 const changeUserPassword = catchAsyncError(async (req, res, next) => {
   const { id } = req.params;
-  req.body.passwordChangedAt = Date.now();
-  console.log(req.body.passwordChangedAt);
-  const changeUserPassword = await userModel.findByIdAndUpdate(id, req.body, {
-    new: true,
-  });
+  
+  const changeUserPassword = await prisma.user.update({
+    where: { id, deletedAt: null },
+    data: {
+      password: bcrypt.hashSync(req.body.password, 8),
+      passwordChangedAt: new Date()
+    }
+  }).catch(() => null);
 
   changeUserPassword &&
     res.status(201).json({ message: "success", changeUserPassword });
-
   !changeUserPassword && next(new AppError("User was not found", 404));
 });
-const deleteUser = deleteOne(userModel, "user");
+
+const deleteUser = catchAsyncError(async (req, res, next) => {
+  const { id } = req.params;
+  
+  const user = await prisma.user.update({
+    where: { id, deletedAt: null },
+    data: { deletedAt: new Date() }
+  }).catch(() => null);
+
+  user && res.status(201).json({ message: "success", user });
+  !user && next(new AppError("User was not found", 404));
+});
 
 export { addUser, getAllUsers, updateUser, deleteUser, changeUserPassword };

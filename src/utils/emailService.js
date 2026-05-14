@@ -1,0 +1,44 @@
+import nodemailer from 'nodemailer';
+import { config } from '../config/index.js';
+
+const transporter = nodemailer.createTransport({
+  host: config.email.host,
+  port: config.email.port,
+  secure: false,
+  auth: {
+    user: config.email.user,
+    pass: config.email.password,
+  },
+});
+
+export const sendVerificationEmail = async (email, token) => {
+  const verificationUrl = `${config.baseUrl}api/auth/verify-email/${token}`;
+  
+  await transporter.sendMail({
+    from: config.email.from,
+    to: email,
+    subject: 'Verify Your Email',
+    html: `
+      <h1>Email Verification</h1>
+      <p>Click the link below to verify your email:</p>
+      <a href="${verificationUrl}">${verificationUrl}</a>
+      <p>This link expires in 24 hours.</p>
+    `,
+  });
+};
+
+export const sendPasswordResetEmail = async (email, token) => {
+  const resetUrl = `${config.baseUrl}api/auth/reset-password/${token}`;
+  
+  await transporter.sendMail({
+    from: config.email.from,
+    to: email,
+    subject: 'Password Reset',
+    html: `
+      <h1>Password Reset</h1>
+      <p>Click the link below to reset your password:</p>
+      <a href="${resetUrl}">${resetUrl}</a>
+      <p>This link expires in 1 hour.</p>
+    `,
+  });
+};

@@ -1,6 +1,7 @@
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { AppError } from "../src/utils/AppError.js";
+import { ErrorCodes } from "../src/utils/errorCodes.js";
 
 const createMulterUploader = (folderName) => {
   const storage = multer.diskStorage({
@@ -16,15 +17,19 @@ const createMulterUploader = (folderName) => {
 
   function fileFilter(req, file, cb) {
     if (file.mimetype.startsWith("image/")) {
-      // To accept the file pass `true`, like so:
       cb(null, true);
     } else {
-      // To reject this file pass `false`, like so:
-      cb(new AppError("Not supporting this mimetype", 401), false);
+      cb(new AppError(ErrorCodes.INVALID_FILE_TYPE.message, ErrorCodes.INVALID_FILE_TYPE.code), false);
     }
   }
 
-  const upload = multer({ storage, fileFilter });
+  const upload = multer({ 
+    storage, 
+    fileFilter,
+    limits: { 
+      fileSize: parseInt(process.env.MAX_FILE_SIZE || '5242880', 10)
+    }
+  });
 
   return upload;
 };

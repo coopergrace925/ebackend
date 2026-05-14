@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String    @id @default(uuid())
+  name             String
+  email            String    @unique
+  password         String
+  passwordChangedAt DateTime?
+  role             Role      @default(USER)
+  isActive         Boolean   @default(true)
+  verified         Boolean   @default(false)
+  blocked          Boolean   @default(false)
+  deletedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  wishlist         Product[] @relation("UserWishlist")
+  addresses        Address[]
+  carts            Cart[]
+  orders           Order[]
+  reviews          Review[]
+  auditLogs        AuditLog[]
+
+  @@index([email])
+  @@index([role])
+  @@index([isActive, blocked])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model Address {
+  id        String   @id @default(uuid())
+  city      String?
+  street    String?
+  phone     String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("addresses")
+}
+
+model Category {
+  id           String        @id @default(uuid())
+  name         String        @unique
+  slug         String?
+  image        String?
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  products     Product[]
+  subcategories Subcategory[]
+
+  @@index([deletedAt])
+  @@map("categories")
+}
+
+model Subcategory {
+  id         String    @id @default(uuid())
+  name       String    @unique
+  slug       String?
+  categoryId String
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  products   Product[]
+
+  @@index([categoryId])
+  @@index([deletedAt])
+  @@map("subcategories")
+}
+
+model Brand {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  slug      String?
+  logo      String?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  products  Product[]
+
+  @@index([deletedAt])
+  @@map("brands")
+}
+
+model Product {
+  id                 String    @id @default(uuid())
+  title              String    @unique
+  imgCover           String?
+  images             String[]
+  description        String
+  price              Float     @default(0)
+  priceAfterDiscount Float?    @default(0)
+  quantity           Int       @default(0)
+  sold               Int       @default(0)
+  ratingAvg          Float?
+  ratingCount        Int?      @default(0)
+  categoryId         String
+  subcategoryId      String
+  brandId            String
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  category           Category     @relation(fields: [categoryId], references: [id])
+  subcategory        Subcategory  @relation(fields: [subcategoryId], references: [id])
+  brand              Brand        @relation(fields: [brandId], references: [id])
+  reviews            Review[]
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+  wishlistedBy       User[]       @relation("UserWishlist")
+
+  @@index([title])
+  @@index([categoryId, subcategoryId])
+  @@index([brandId])
+  @@index([price])
+  @@index([ratingAvg])
+  @@index([sold])
+  @@index([deletedAt])
+  @@map("products")
+}
+
+model Cart {
+  id                      String     @id @default(uuid())
+  userId                  String     @unique
+  totalPrice              Float?     @default(0)
+  totalPriceAfterDiscount Float?     @default(0)
+  discount                Float?     @default(0)
+  deletedAt               DateTime?
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  user                    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items                   CartItem[]
+
+  @@index([userId])
+  @@index([deletedAt])
+  @@map("carts")
+}
+
+model CartItem {
+  id                   String    @id @default(uuid())
+  cartId               String
+  productId            String
+  quantity             Int       @default(1)
+  price                Float
+  totalProductDiscount Float?    @default(0)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  cart                 Cart      @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product              Product   @relation(fields: [productId], references: [id])
+
+  @@unique([cartId, productId])
+  @@map("cart_items")
+}
+
+model Order {
+  id              String        @id @default(uuid())
+  userId          String
+  shippingAddress Json?
+  paymentMethod   PaymentMethod @default(CASH)
+  isPaid          Boolean       @default(false)
+  isDelivered     Boolean       @default(false)
+  paidAt          DateTime?
+  deliveredAt     DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user            User          @relation(fields: [userId], references: [id])
+  items           OrderItem[]
+
+  @@index([userId])
+  @@index([isPaid, isDelivered])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                   String   @id @default(uuid())
+  orderId              String
+  productId            String
+  quantity             Int      @default(1)
+  price                Float
+  totalProductDiscount Float?   @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  order                Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product              Product  @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Review {
+  id        String    @id @default(uuid())
+  text      String
+  rate      Int       @default(1)
+  productId String
+  userId    String
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId])
+  @@index([productId])
+  @@index([userId])
+  @@index([deletedAt])
+  @@map("reviews")
+}
+
+model Coupon {
+  id        String    @id @default(uuid())
+  code      String    @unique
+  expires   DateTime
+  discount  Float
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([code])
+  @@index([expires])
+  @@index([deletedAt])
+  @@map("coupons")
+}
+
+model AuditLog {
+  id         String     @id @default(uuid())
+  userId     String
+  action     AuditAction
+  resource   String
+  resourceId String?
+  changes    Json?
+  ip         String?
+  userAgent  String?
+  deletedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([resource, resourceId])
+  @@index([deletedAt])
+  @@map("audit_logs")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+}

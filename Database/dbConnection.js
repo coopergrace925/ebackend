@@ -1,16 +1,16 @@
-import mongoose from "mongoose";
+import { PrismaClient } from '@prisma/client';
 
-export function dbConnection() {
-  mongoose
-    .connect(`mongodb+srv://ecommerce:ecommerce123@cluster0.b649qmo.mongodb.net/Ecommerce-App`)
-    .then(() => {
-      console.log("DB Connected Succesfully");
-    })
-    .catch((error) => {
-      console.log("DB Failed to connect", error);
-    });
+const prisma = new PrismaClient();
+
+export async function dbConnection() {
+  try {
+    await prisma.$connect();
+    console.log("DB Connected Successfully");
+  } catch (error) {
+    console.log("DB Failed to connect", error);
+    process.exit(1);
+  }
 }
 
-
-//Use this is postman https://ecommerce-backend-codv.onrender.com/api/v1/auth/signup
+export { prisma };
 

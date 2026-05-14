@@ -1,119 +1,192 @@
 import { catchAsyncError } from "../../utils/catchAsyncError.js";
 import { AppError } from "../../utils/AppError.js";
-import { cartModel } from "./../../../Database/models/cart.model.js";
-import { productModel } from "../../../Database/models/product.model.js";
-import { couponModel } from "./../../../Database/models/coupon.model.js";
+import { prisma } from "./../../../Database/dbConnection.js";
 
 function calcTotalPrice(cart) {
   let totalPrice = 0;
-  cart.cartItem.forEach((element) => {
+  cart.items.forEach((element) => {
     totalPrice += element.quantity * element.price;
   });
-
-  cart.totalPrice = totalPrice;
+  return totalPrice;
 }
 
 const addProductToCart = catchAsyncError(async (req, res, next) => {
-  let productId = await productModel
-    .findById(req.body.productId)
-    .select("price");
-  if (!productId) return next(new AppError("Product was not found", 404));
-  req.body.price = productId.price;
-  let isCartExist = await cartModel.findOne({
-    userId: req.user._id,
+  const product = await prisma.product.findUnique({
+    where: { id: req.body.productId, deletedAt: null },
+    select: { price: true }
+  });
+  
+  if (!product) return next(new AppError("Product was not found", 404));
+  
+  let cart = await prisma.cart.findUnique({
+    where: { userId: req.user.id },
+    include: { items: true }
   });
 
-  if (!isCartExist) {
-    let result = new cartModel({
-      userId: req.user._id,
-      cartItem: [req.body],
+  if (!cart) {
+    cart = await prisma.cart.create({
+      data: {
+        userId: req.user.id,
+        items: {
+          create: [{
+            productId: req.body.productId,
+            quantity: req.body.quantity || 1,
+            price: product.price
+          }]
+        }
+      },
+      include: { items: true }
     });
-    calcTotalPrice(result);
-    await result.save();
-    return res.status(201).json({ message: "success", result });
+    cart.totalPrice = calcTotalPrice(cart);
+    await prisma.cart.update({
+      where: { id: cart.id },
+      data: { totalPrice: cart.totalPrice }
+    });
+    return res.status(201).json({ message: "success", result: cart });
   }
-  console.log(isCartExist.cartItem);
 
-  let item = isCartExist.cartItem.find((element) => {
-    return element.productId == req.body.productId;
-  });
-  if (item) {
-    item.quantity += req.body.quantity || 1;
+  const existingItem = cart.items.find(item => item.productId === req.body.productId);
+  
+  if (existingItem) {
+    await prisma.cartItem.update({
+      where: { id: existingItem.id },
+      data: { quantity: existingItem.quantity + (req.body.quantity || 1) }
+    });
   } else {
-    isCartExist.cartItem.push(req.body);
+    await prisma.cartItem.create({
+      data: {
+        cartId: cart.id,
+        productId: req.body.productId,
+        quantity: req.body.quantity || 1,
+        price: product.price
+      }
+    });
   }
-  calcTotalPrice(isCartExist);
 
-  if (isCartExist.discount) {
-    isCartExist.totalPriceAfterDiscount =
-      isCartExist.totalPrice -
-      (isCartExist.totalPrice * isCartExist.discount) / 100;
-  }
-  await isCartExist.save();
-  res.status(201).json({ message: "success", result: isCartExist });
+  cart = await prisma.cart.findUnique({
+    where: { id: cart.id },
+    include: { items: true }
+  });
+  
+  const totalPrice = calcTotalPrice(cart);
+  const totalPriceAfterDiscount = cart.discount 
+    ? totalPrice - (totalPrice * cart.discount) / 100 
+    : null;
+
+  await prisma.cart.update({
+    where: { id: cart.id },
+    data: { totalPrice, totalPriceAfterDiscount }
+  });
+
+  res.status(201).json({ message: "success", result: cart });
 });
 
 const removeProductFromCart = catchAsyncError(async (req, res, next) => {
-  let result = await cartModel.findOneAndUpdate(
-    { userId: req.user._id },
-    { $pull: { cartItem: { _id: req.params.id } } },
-    { new: true }
-  );
-  !result && next(new AppError("Item was not found"), 404);
-  calcTotalPrice(result);
-  if (result.discount) {
-    result.totalPriceAfterDiscount =
-      result.totalPrice - (result.totalPrice * result.discount) / 100;
-  }
-  result && res.status(200).json({ message: "success", cart: result });
+  await prisma.cartItem.delete({
+    where: { id: req.params.id }
+  }).catch(() => null);
+
+  const cart = await prisma.cart.findUnique({
+    where: { userId: req.user.id },
+    include: { items: true }
+  });
+
+  if (!cart) return next(new AppError("Cart not found", 404));
+
+  const totalPrice = calcTotalPrice(cart);
+  const totalPriceAfterDiscount = cart.discount 
+    ? totalPrice - (totalPrice * cart.discount) / 100 
+    : null;
+
+  await prisma.cart.update({
+    where: { id: cart.id },
+    data: { totalPrice, totalPriceAfterDiscount }
+  });
+
+  res.status(200).json({ message: "success", cart });
 });
 
 const updateProductQuantity = catchAsyncError(async (req, res, next) => {
-  let product = await productModel.findById(req.params.id);
-  if (!product) return next(new AppError("Product was not found"), 404);
+  const product = await prisma.product.findUnique({
+    where: { id: req.params.id, deletedAt: null }
+  });
+  
+  if (!product) return next(new AppError("Product was not found", 404));
 
-  let isCartExist = await cartModel.findOne({ userId: req.user._id });
+  const cart = await prisma.cart.findUnique({
+    where: { userId: req.user.id },
+    include: { items: true }
+  });
 
-  let item = isCartExist.cartItem.find((elm) => elm.productId == req.params.id);
+  const item = cart.items.find(elm => elm.productId === req.params.id);
+  
   if (item) {
-    item.quantity = req.body.quantity;
+    await prisma.cartItem.update({
+      where: { id: item.id },
+      data: { quantity: req.body.quantity }
+    });
   }
-  calcTotalPrice(isCartExist);
 
-  if (isCartExist.discount) {
-    isCartExist.totalPriceAfterDiscount =
-      isCartExist.totalPrice -
-      (isCartExist.totalPrice * isCartExist.discount) / 100;
-  }
-  await isCartExist.save();
+  const updatedCart = await prisma.cart.findUnique({
+    where: { id: cart.id },
+    include: { items: true }
+  });
 
-  res.status(201).json({ message: "success", cart: isCartExist });
+  const totalPrice = calcTotalPrice(updatedCart);
+  const totalPriceAfterDiscount = updatedCart.discount 
+    ? totalPrice - (totalPrice * updatedCart.discount) / 100 
+    : null;
+
+  await prisma.cart.update({
+    where: { id: cart.id },
+    data: { totalPrice, totalPriceAfterDiscount }
+  });
+
+  res.status(201).json({ message: "success", cart: updatedCart });
 });
 
 const applyCoupon = catchAsyncError(async (req, res, next) => {
-  let coupon = await couponModel.findOne({
-    code: req.body.code,
-    expires: { $gt: Date.now() },
+  const coupon = await prisma.coupon.findFirst({
+    where: {
+      code: req.body.code,
+      expires: { gt: new Date() },
+      deletedAt: null
+    }
   });
 
-  let cart = await cartModel.findOne({ userId: req.user._id });
+  if (!coupon) return next(new AppError("Invalid or expired coupon", 404));
 
-  cart.totalPriceAfterDiscount =
-    cart.totalPrice - (cart.totalPrice * coupon.discount) / 100;
+  const cart = await prisma.cart.findUnique({
+    where: { userId: req.user.id },
+    include: { items: true }
+  });
 
-  cart.discount = coupon.discount;
+  const totalPrice = calcTotalPrice(cart);
+  const totalPriceAfterDiscount = totalPrice - (totalPrice * coupon.discount) / 100;
 
-  await cart.save();
+  await prisma.cart.update({
+    where: { id: cart.id },
+    data: { 
+      discount: coupon.discount,
+      totalPriceAfterDiscount 
+    }
+  });
 
   res.status(201).json({ message: "success", cart });
 });
 
-const getLoggedUserCart = catchAsyncError(async (req,res,next)=>{
+const getLoggedUserCart = catchAsyncError(async (req, res, next) => {
+  const cart = await prisma.cart.findUnique({
+    where: { userId: req.user.id },
+    include: { 
+      items: {
+        include: { product: true }
+      }
+    }
+  });
 
-  let cartItems = await cartModel.findOne({userId:req.user._id}).populate('cartItem.productId')
-
-  res.status(200).json({message:"success",cart : cartItems})
-})
+  res.status(200).json({ message: "success", cart });
+});
 
 export {
   addProductToCart,

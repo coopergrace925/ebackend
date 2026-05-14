@@ -1,34 +1,32 @@
 import slugify from "slugify";
 import { catchAsyncError } from "../../utils/catchAsyncError.js";
 import { AppError } from "../../utils/AppError.js";
-import { subCategoryModel } from "./../../../Database/models/subcategory.model.js";
-import { deleteOne } from "../../handlers/factor.js";
+import { prisma } from "./../../../Database/dbConnection.js";
 import { ApiFeatures } from "../../utils/ApiFeatures.js";
 
 const addSubCategory = catchAsyncError(async (req, res, next) => {
   req.body.slug = slugify(req.body.name);
-  const addSubcategory = new subCategoryModel(req.body);
-  await addSubcategory.save();
+  
+  const addSubcategory = await prisma.subcategory.create({
+    data: req.body
+  });
 
   res.status(201).json({ message: "success", addSubcategory });
 });
 
 const getAllSubCategories = catchAsyncError(async (req, res, next) => {
-  console.log(req.params);
-  let filterObj = {};
+  let filterObj = { deletedAt: null };
 
-  
   if (req.params.category) {
-    filterObj = { category: req.params.category };
+    filterObj.categoryId = req.params.category;
   }
 
-  const apiFeature = new ApiFeatures(
-    subCategoryModel.find(filterObj),
-    req.query
-  ).filteration();
+  const apiFeature = new ApiFeatures(prisma.subcategory, req.query)
+    .filteration();
 
-  // Execute the query
-  const getAllSubCategories = await apiFeature.mongooseQuery;
+  const getAllSubCategories = await apiFeature.prismaQuery({
+    where: filterObj
+  });
 
   res.status(201).json({ message: "success", getAllSubCategories });
 });
@@ -38,21 +36,28 @@ const updateSubCategory = catchAsyncError(async (req, res, next) => {
   if (req.body.name) {
     req.body.slug = slugify(req.body.name);
   }
-  const updateSubCategory = await subCategoryModel.findByIdAndUpdate(
-    id,
-    req.body,
-    {
-      new: true,
-    }
-  );
+  
+  const updateSubCategory = await prisma.subcategory.update({
+    where: { id, deletedAt: null },
+    data: req.body
+  }).catch(() => null);
 
-  updateSubCategory &&
-    res.status(201).json({ message: "success", updateSubCategory });
-
+  updateSubCategory && res.status(201).json({ message: "success", updateSubCategory });
   !updateSubCategory && next(new AppError("subcategory was not found", 404));
 });
 
-const deleteSubCategory = deleteOne(subCategoryModel, "subcategory");
+const deleteSubCategory = catchAsyncError(async (req, res, next) => {
+  const { id } = req.params;
+  
+  const subcategory = await prisma.subcategory.update({
+    where: { id, deletedAt: null },
+    data: { deletedAt: new Date() }
+  }).catch(() => null);
+
+  subcategory && res.status(201).json({ message: "success", subcategory });
+  !subcategory && next(new AppError("subcategory was not found", 404));
+});
+
 export {
   addSubCategory,
   getAllSubCategories,
