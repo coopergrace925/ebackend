@@ -1,5 +1,4 @@
 # Dependencies
-prompt.txt
 /node_modules
 node_modules/
 
@@ -69,13 +68,6 @@ uploads/
 # Claude AI
 .claude/
 
-# Documentation files (project-specific)
-AGENTS.md
-CLAUDE.md
-prompt.txt
-
-# Jest
-jest.config.js
 
 # Demo files
 demo.json

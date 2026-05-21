@@ -1,11 +1,23 @@
-FROM node:18.12.0
+FROM node:18-alpine AS builder
 
-WORKDIR app/
+WORKDIR /app
 
-COPY ["package.json","package-lock.json","./"]
-
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
+RUN npx prisma generate
+RUN npm run build
 
-CMD ["npm","start"]
+FROM node:18-alpine
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY prisma ./prisma
+
+CMD ["node", "dist/index.js"]
