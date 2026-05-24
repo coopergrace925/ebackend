@@ -75,6 +75,214 @@ case "$1" in
     git status --short | head -5
     ;;
   
+  "setup")
+    # Wrapped in a subshell with strict error handling so failures abort the script
+    (
+      set -euo pipefail
+
+      cleanup() {
+        echo ""
+        echo "❌ Setup failed at step: $STEP"
+        exit 1
+      }
+      trap cleanup ERR
+
+      STEP="detect OS"
+      echo "🔧 Running setup..."
+      echo ""
+
+      OS="$(uname -s)"
+      DISTRO=""
+      if [ -f /etc/os-release ]; then
+          . /etc/os-release
+          DISTRO="$ID"
+      fi
+
+      # --- Node.js ---
+      STEP="Node.js"
+      MIN_NODE="20.19.0"
+      ensure_node() {
+          if command -v node &> /dev/null; then
+              NODE_VER=$(node -v | sed 's/v//')
+              if [ "$(printf '%s\n' "$MIN_NODE" "$NODE_VER" | sort -V | head -1)" = "$MIN_NODE" ]; then
+                  echo "  ✅ Node.js $NODE_VER"
+                  return 0
+              fi
+              echo "  ⏳ Upgrading Node.js $NODE_VER -> >= $MIN_NODE..."
+          else
+              echo "  ⏳ Installing Node.js >= $MIN_NODE..."
+          fi
+          if [ ! -d "$HOME/.nvm" ]; then
+              curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.4/install.sh | bash
+          fi
+          export NVM_DIR="$HOME/.nvm"
+          [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+          nvm install "$MIN_NODE" --latest-npm
+          nvm alias default "$(nvm version)"
+          echo "  ✅ Node.js $(node -v)"
+          echo "  ✅ npm $(npm -v)"
+      }
+      ensure_node
+
+      # --- PostgreSQL ---
+      STEP="PostgreSQL"
+      ensure_postgres() {
+          if ! command -v psql &> /dev/null; then
+              echo "  ⏳ Installing PostgreSQL..."
+              case "$DISTRO" in
+                  ubuntu|debian)
+                      sudo apt-get update -qq
+                      sudo apt-get install -y -qq postgresql postgresql-client
+                      sudo service postgresql start
+                      ;;
+                  fedora|rhel|centos)
+                      sudo dnf install -y postgresql-server postgresql
+                      sudo postgresql-setup --initdb
+                      sudo systemctl start postgresql
+                      ;;
+                  arch)
+                      sudo pacman -S --noconfirm postgresql
+                      sudo systemctl start postgresql
+                      ;;
+                  *)
+                      if [ "$OS" = "Darwin" ]; then
+                          if command -v brew &> /dev/null; then
+                              brew install postgresql
+                              brew services start postgresql
+                          else
+                              echo "  ❌ Install Homebrew first: https://brew.sh"; exit 1
+                          fi
+                      else
+                          echo "  ❌ Unsupported OS. Install PostgreSQL: https://www.postgresql.org/download/"; exit 1
+                      fi
+                      ;;
+              esac
+              echo "  ✅ PostgreSQL installed"
+          else
+              echo "  ✅ PostgreSQL client found"
+          fi
+
+          if ! pg_isready -q 2>/dev/null; then
+              echo "  ⏳ Starting PostgreSQL..."
+              case "$DISTRO" in
+                  ubuntu|debian) sudo service postgresql start ;;
+                  fedora|rhel|centos) sudo systemctl start postgresql ;;
+                  arch) sudo systemctl start postgresql ;;
+                  *) [ "$OS" = "Darwin" ] && brew services start postgresql ;;
+              esac
+              sleep 2
+              pg_isready -q || { echo "  ❌ Failed to start PostgreSQL"; exit 1; }
+          fi
+          echo "  ✅ PostgreSQL running (port 5432)"
+
+          # Create database and configure credentials
+          DB_NAME="ecommerce"
+          DB_USER="${PGUSER:-postgres}"
+          DB_PASS="${PGPASS:-postgres}"
+          if sudo -u postgres psql -lqt 2>/dev/null | cut -d \| -f 1 | grep -qw "$DB_NAME"; then
+              echo "  ✅ Database '$DB_NAME' exists"
+          else
+              echo "  ⏳ Creating database '$DB_NAME'..."
+              sudo -u postgres createdb "$DB_NAME" || { echo "  ❌ Failed to create database"; exit 1; }
+              echo "  ✅ Database '$DB_NAME' created"
+          fi
+
+          # Ensure postgres user has a password set
+          sudo -u postgres psql -c "ALTER USER postgres PASSWORD '$DB_PASS';" 2>/dev/null || true
+
+          # Update DATABASE_URL in .env if it still has placeholders
+          if grep -q "DATABASE_URL=postgresql://user:password@" .env 2>/dev/null; then
+              echo "  ⏳ Updating DATABASE_URL in .env with working credentials..."
+              sed -i "s|DATABASE_URL=postgresql://user:password@.*|DATABASE_URL=postgresql://$DB_USER:$DB_PASS@localhost:5432/$DB_NAME?schema=public|" .env
+              echo "  ✅ DATABASE_URL updated"
+          fi
+      }
+      ensure_postgres
+
+      # --- Redis ---
+      STEP="Redis"
+      ensure_redis() {
+          if ! command -v redis-cli &> /dev/null; then
+              echo "  ⏳ Installing Redis..."
+              case "$DISTRO" in
+                  ubuntu|debian)
+                      sudo apt-get install -y -qq redis-server
+                      sudo service redis-server start
+                      ;;
+                  fedora|rhel|centos)
+                      sudo dnf install -y redis
+                      sudo systemctl start redis
+                      ;;
+                  arch)
+                      sudo pacman -S --noconfirm redis
+                      sudo systemctl start redis
+                      ;;
+                  *)
+                      if [ "$OS" = "Darwin" ]; then
+                          if command -v brew &> /dev/null; then
+                              brew install redis
+                              brew services start redis
+                          else
+                              echo "  ❌ Install Homebrew first: https://brew.sh"; exit 1
+                          fi
+                      else
+                          echo "  ❌ Unsupported OS. Install Redis: https://redis.io/download"; exit 1
+                      fi
+                      ;;
+              esac
+              echo "  ✅ Redis installed"
+          else
+              echo "  ✅ Redis client found"
+          fi
+
+          if ! redis-cli ping &>/dev/null; then
+              echo "  ⏳ Starting Redis..."
+              case "$DISTRO" in
+                  ubuntu|debian) sudo service redis-server start ;;
+                  fedora|rhel|centos) sudo systemctl start redis ;;
+                  arch) sudo systemctl start redis ;;
+                  *) [ "$OS" = "Darwin" ] && brew services start redis ;;
+              esac
+              sleep 1
+              redis-cli ping &>/dev/null || { echo "  ❌ Failed to start Redis"; exit 1; }
+          fi
+          echo "  ✅ Redis running (port 6379)"
+      }
+      ensure_redis
+
+      # --- .env file (idempotent) ---
+      STEP=".env file"
+      if [ ! -f .env ]; then
+          echo ""
+          echo "⏳ Creating .env from .env.example..."
+          cp .env.example .env
+          echo "  ⚠️  Edit .env with your production credentials (Stripe, Supabase, JWT secrets, etc.)"
+      else
+          echo "  ✅ .env file exists (skipped)"
+      fi
+
+      # --- npm dependencies (idempotent) ---
+      STEP="npm dependencies"
+      echo ""
+      echo "📦 Installing npm dependencies..."
+      npm ci 2>/dev/null || npm install
+      echo "  ✅ Dependencies installed"
+
+      # --- Database setup (idempotent) ---
+      STEP="database setup"
+      echo ""
+      echo "🗄️  Setting up database..."
+      npx prisma generate
+      echo "  ✅ Prisma client generated"
+      npx prisma migrate deploy 2>/dev/null || npx prisma migrate dev
+      echo "  ✅ Migrations applied"
+
+      # --- Done ---
+      echo ""
+      echo "✅ Setup complete! Run './commands.sh start' to launch the server."
+    )
+    ;;
+
   "verify")
     echo "🔍 Verifying update..."
     echo ""
@@ -135,6 +343,9 @@ Usage: ./commands.sh [command]
 
 Available Commands:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Setup:
+  setup         Full setup — check deps, install, migrate database
 
 Development:
   start         Start development server

@@ -1,54 +1,155 @@
 
 # E-Commerce Backend
 
-Welcome to the E-Commerce Backend, an advanced server-side application that provides a robust foundation for building a comprehensive e-commerce platform. This backend system is designed to facilitate seamless online shopping experiences, from product browsing to checkout and order fulfillment.
-
-
-## Project Overview
-
-Our e-commerce backend is a Node.js application that leverages Express.js for creating a structured, scalable, and efficient RESTful API. The system is backed by MongoDB, a NoSQL database, to ensure high performance and flexible data handling for e-commerce operations.
+A production-grade e-commerce backend built with Node.js, Express, TypeScript, and PostgreSQL (via Prisma). Provides a RESTful API for user authentication, product management, shopping cart, orders, payments (Stripe), reviews, wishlists, coupons, and more.
 
 ## Features
 
-- **User Authentication and Authorization:** Secure sign-up and sign-in processes with role-based access control, allowing for clear distinction between customer and administrator privileges.
-- **Product Management:** A full suite of CRUD operations for products, enabling administrators to add, update, remove, and retrieve products with ease.
-- **Order Processing:** Robust order management system that allows customers to place orders, and admins to process them through a streamlined workflow.
-- **Shopping Cart:** Persistent shopping cart functionality, complete with add-to-cart, update quantities, and remove items features.
-- **Payments Integration:** Integration with payment gateways like Stripe for handling transactions and supporting various payment methods.
-- **Discounts and Coupons:** Dynamic coupon creation and application system to offer discounts and promotions to customers.
-- **Reviews and Ratings:** Users can leave reviews and rate products, fostering community engagement and providing valuable feedback.
-- **Wishlist:** Customers can create and manage wishlists, bookmarking their favorite items for future purchase.
-- **Scalable Architecture:** Designed with best practices in mind, ensuring that the backend can scale with the growing needs of the business.
+- **User Authentication & Authorization** — JWT-based sign-up/sign-in with role-based access control (customer/admin)
+- **Product Management** — Full CRUD for products, categories, brands, and subcategories
+- **Shopping Cart** — Persistent cart with add, update, and remove capabilities
+- **Order Processing** — Cash orders and Stripe checkout sessions with a streamlined workflow
+- **Payments** — Stripe integration for payment processing
+- **Discounts & Coupons** — Dynamic coupon creation and discount application
+- **Reviews & Ratings** — User-generated reviews and ratings for products
+- **Wishlist** — Per-user wishlist management
+- **Caching** — Redis-backed caching for improved performance (recommended for production)
+- **File Uploads** — Multer-based image upload support
+- **Email Notifications** — Nodemailer integration via SMTP
+- **API Documentation** — Swagger/OpenAPI docs built in
+- **Security** — Helmet, rate limiting, input sanitization, CORS, XSS protection
 
+## Tech Stack
+
+| Category       | Technology                                      |
+|----------------|-------------------------------------------------|
+| Runtime        | Node.js >= 18.12.0                              |
+| Language       | TypeScript 6                                    |
+| Framework      | Express 5                                       |
+| Database       | PostgreSQL (via Prisma 7 with driver adapters)  |
+| Caching        | Redis (strongly recommended for production)    |
+| Payments       | Stripe                                          |
+| Auth           | JWT (jsonwebtoken + bcrypt)                     |
+| Validation     | Joi                                             |
+| Email          | Nodemailer (SMTP)                               |
+| File Storage   | Multer (local `uploads/` directory)             |
+| Logging        | Winston                                         |
+| Testing        | Jest + Supertest                                |
 
 ## Prerequisites
 
-- Node.js (v18.12.0 or higher)
-- MongoDB (Running on the default port)
-- npm (for dependency management)
+- **Node.js** >= 18.12.0
+- **npm** (comes with Node)
+- **PostgreSQL** — running locally or remotely
+- **Redis** — **strongly recommended** for production e-commerce. Caching product listings, categories, and frequently queried data significantly reduces database load and improves response times under traffic. Without Redis, every request hits PostgreSQL directly.
 
-## Installation
-
-Clone the repository and install dependencies:
+## Quick Start
 
 ```bash
-git clone https://github.com/AbdeIkader/eCommerce-Backend.git
-cd eCommerce-Backend
+# 1. Install dependencies
 npm install
+
+# 2. Set up environment variables
+cp .env.example .env
+# Edit .env with your PostgreSQL, Stripe, Supabase, and SMTP credentials
+
+# 3. Generate Prisma client and run migrations
+npx prisma generate
+npx prisma migrate dev
+
+# 4. Start development server
+npm run dev
 ```
 
-Set up your environment variables in a `.env` file:
+## Environment Variables
 
-```env
-MODE=dev
-MONGO_URL=mongodb://127.0.0.1:27017/EcommerceC40
-BASE_URL=http://localhost:3000/
+See `.env.example` for all required variables. Key groups:
+
+| Group       | Variables                                         | Required |
+|-------------|---------------------------------------------------|----------|
+| Server      | `NODE_ENV`, `PORT`, `BASE_URL`                    | Yes      |
+| Database    | `DATABASE_URL` (PostgreSQL connection string)     | Yes      |
+| JWT         | `JWT_SECRET`, `JWT_REFRESH_SECRET`, expirations   | Yes      |
+| Stripe      | `STRIPE_SECRET_KEY`, `WEBHOOK_SECRET`, URLs       | Yes      |
+| Email       | `EMAIL_HOST`, `PORT`, `USER`, `PASSWORD`, `FROM`  | No       |
+| Redis       | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`      | No       |
+| Supabase    | `SUPABASE_URL`, `ANON_KEY`, `SERVICE_ROLE_KEY`    | Yes      |
+
+## Scripts
+
+| Command                | Description                          |
+|------------------------|--------------------------------------|
+| `npm run dev`          | Start dev server with hot reload     |
+| `npm run build`        | Compile TypeScript to `dist/`        |
+| `npm start`            | Run compiled production server       |
+| `npm test`             | Run tests with coverage              |
+| `npm run typecheck`    | TypeScript type checking             |
+| `npm run lint`         | Lint all `.ts` files                 |
+| `npm run prisma:migrate` | Run database migrations           |
+| `npm run format`       | Format code with Prettier            |
+
+## API Endpoints
+
+### Authentication
+- `POST /signup` — Register a new user
+- `POST /signin` — Login
+
+### Products
+- `GET /product` — List all products
+- `POST /product` — Add a new product (admin)
+- `GET /product/:id` — Get product details
+- `PUT /product/:id` — Update a product (admin)
+- `DELETE /product/:id` — Delete a product (admin)
+
+### Cart
+- `GET /cart` — Get current user's cart
+- `POST /cart` — Add item to cart
+- `PUT /cart/:id` — Update item quantity
+- `DELETE /cart/:id` — Remove item from cart
+- `POST /cart/apply-coupon` — Apply coupon to cart
+
+### Orders
+- `POST /order/:id` — Create a cash order
+- `GET /order` — Get order details
+- `POST /order/checkOut/:id` — Create Stripe checkout session
+- `GET /order/all` — List all orders (admin)
+
+### Categories, Brands, Subcategories
+- `GET|POST /category` — List or create categories
+- `GET|POST /brand` — List or create brands
+- `GET|POST /subcategory` — List or create subcategories
+
+### Reviews
+- `GET /review` — List all reviews
+- `POST /review` — Add a review
+- `PUT /review/:id` — Update a review
+- `DELETE /review/:id` — Delete a review
+
+### Coupons
+- `GET|POST /coupon` — List or create coupons
+- `GET|PUT|DELETE /coupon/:id` — Get, update, or delete a coupon
+
+### Users
+- `GET /user` — List users (admin)
+- `POST /user` — Create a user
+- `PUT /user/:id` — Update a user
+- `DELETE /user/:id` — Delete a user
+
+### Wishlist & Addresses
+- `GET|PATCH|DELETE /wishlist` — Manage wishlist
+- `GET|PATCH|DELETE /address` — Manage addresses
+
+## Project Structure
+
 ```
-
-## Running the Server
-
-```bash
-npm start
+├── Database/          # Database connection config
+├── prisma/            # Prisma schema and migrations
+├── src/               # Application source code
+├── tests/             # Jest test suite
+├── multer/            # File upload configuration
+├── uploads/           # Uploaded files
+├── index.ts           # Entry point
+└── tsconfig.json      # TypeScript configuration
 ```
 
 ## API Endpoints

@@ -19,7 +19,7 @@
     "format": "prettier --write \"**/*.{ts,json,md}\""
   },
   "engines": {
-    "node": ">=18.12.0"
+    "node": ">=20.19.0"
   },
   "keywords": [],
   "author": "",
