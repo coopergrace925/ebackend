@@ -8,9 +8,10 @@ datasource db {
 
 model User {
   id               String    @id @default(uuid())
+  supabaseId       String?   @unique
   name             String
   email            String    @unique
-  password         String
+  password         String?
   passwordChangedAt DateTime?
   role             Role      @default(USER)
   isActive         Boolean   @default(true)
@@ -121,6 +122,7 @@ model Product {
   cartItems          CartItem[]
   orderItems         OrderItem[]
   wishlistedBy       User[]       @relation("UserWishlist")
+  prices             ProductPrice[]
 
   @@index([title])
   @@index([categoryId, subcategoryId])
@@ -138,14 +140,20 @@ model Cart {
   totalPrice              Float?     @default(0)
   totalPriceAfterDiscount Float?     @default(0)
   discount                Float?     @default(0)
+  couponId                String?
   deletedAt               DateTime?
   createdAt               DateTime   @default(now())
   updatedAt               DateTime   @updatedAt
 
   user                    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupon                  Coupon?    @relation(fields: [couponId], references: [id], onDelete: SetNull)
   items                   CartItem[]
+  regionId                String?
+  region                  Region?    @relation(fields: [regionId], references: [id])
 
   @@index([userId])
+  @@index([couponId])
+  @@index([regionId])
   @@index([deletedAt])
   @@map("carts")
 }
@@ -177,13 +185,21 @@ model Order {
   paidAt          DateTime?
   deliveredAt     DateTime?
   deletedAt       DateTime?
+  totalOrderPrice Float?        @default(0)
+  discount        Float?        @default(0)
+  couponId        String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   user            User          @relation(fields: [userId], references: [id])
+  coupon          Coupon?       @relation(fields: [couponId], references: [id], onDelete: SetNull)
   items           OrderItem[]
+  regionId        String?
+  region          Region?       @relation(fields: [regionId], references: [id])
 
   @@index([userId])
+  @@index([couponId])
+  @@index([regionId])
   @@index([isPaid, isDelivered])
   @@index([createdAt])
   @@index([deletedAt])
@@ -227,16 +243,30 @@ model Review {
 }
 
 model Coupon {
-  id        String    @id @default(uuid())
-  code      String    @unique
-  expires   DateTime
-  discount  Float
-  deletedAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                     String      @id @default(uuid())
+  code                   String      @unique
+  type                   CouponType  @default(PERCENTAGE)
+  discount               Float
+  expires                DateTime
+  startsAt               DateTime?
+  minCartValue           Float       @default(0)
+  usageLimit             Int?
+  usedCount              Int         @default(0)
+  productRestrictions    String[]    @default([])
+  categoryRestrictions   String[]    @default([])
+  subcategoryRestrictions String[]   @default([])
+  deletedAt              DateTime?
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  carts                  Cart[]
+  orders                 Order[]
+  regionId               String?
+  region                 Region?     @relation(fields: [regionId], references: [id])
 
   @@index([code])
   @@index([expires])
+  @@index([regionId])
   @@index([deletedAt])
   @@map("coupons")
 }
@@ -278,4 +308,51 @@ enum AuditAction {
   DELETE
   LOGIN
   LOGOUT
+}
+
+model Invite {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  role      Role     @default(ADMIN)
+  token     String   @unique
+  expiresAt DateTime
+  accepted  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("invites")
+}
+
+enum CouponType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+model Region {
+  id           String         @id @default(uuid())
+  name         String         @unique
+  currencyCode String         // e.g. "USD", "EUR", "EGP"
+  taxRate      Float          @default(0) // e.g. 0.14 for 14%
+  prices       ProductPrice[]
+  carts        Cart[]
+  orders       Order[]
+  coupons      Coupon[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@map("regions")
+}
+
+model ProductPrice {
+  id        String   @id @default(uuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  regionId  String
+  region    Region   @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  amount    Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([productId, regionId])
+  @@map("product_prices")
 }

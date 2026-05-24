@@ -3,10 +3,12 @@ import express, { type Express } from 'express';
 import productRouter from '../../src/modules/product/product.routes.js';
 import { dbConnection, prisma } from '../../Database/dbConnection.js';
 import jwt from 'jsonwebtoken';
+import { globalErrorHandling } from '../../src/middlewares/GlobalErrorHandling.js';
 
 const app: Express = express();
 app.use(express.json());
 app.use('/api/products', productRouter);
+app.use(globalErrorHandling);
 
 describe('Product Endpoints', () => {
   let adminToken: string, userId: string, productId: string;

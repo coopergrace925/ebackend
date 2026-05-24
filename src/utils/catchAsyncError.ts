@@ -8,6 +8,6 @@ type AsyncHandler<T extends Request = Request> = (
 
 export const catchAsyncError = <T extends Request = Request>(fn: AsyncHandler<T>) => {
   return (req: Request, res: Response, next: NextFunction) => {
-    Promise.resolve(fn(req as T, res, next)).catch((err) => next(err));
+    return Promise.resolve(fn(req as T, res, next)).catch((err) => next(err));
   };
 };

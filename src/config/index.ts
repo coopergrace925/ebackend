@@ -8,6 +8,9 @@ const requiredEnvVars = [
   "JWT_REFRESH_SECRET",
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "SUPABASE_URL",
+  "SUPABASE_ANON_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
 ] as const;
 
 const missingVars = requiredEnvVars.filter((varName) => !process.env[varName]);
@@ -30,6 +33,11 @@ interface Config {
     accessExpiration: string;
     refreshSecret: string;
     refreshExpiration: string;
+  };
+  supabase: {
+    url: string;
+    anonKey: string;
+    serviceRoleKey: string;
   };
   stripe: {
     secretKey: string;
@@ -71,6 +79,11 @@ export const config: Config = {
     accessExpiration: process.env.JWT_ACCESS_EXPIRATION || "15m",
     refreshSecret: process.env.JWT_REFRESH_SECRET as string,
     refreshExpiration: process.env.JWT_REFRESH_EXPIRATION || "7d",
+  },
+  supabase: {
+    url: process.env.SUPABASE_URL as string,
+    anonKey: process.env.SUPABASE_ANON_KEY as string,
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY as string,
   },
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY as string,

@@ -3,10 +3,12 @@ import express, { type Express } from 'express';
 import cartRouter from '../../src/modules/cart/cart.routes.js';
 import { dbConnection, prisma } from '../../Database/dbConnection.js';
 import jwt from 'jsonwebtoken';
+import { globalErrorHandling } from '../../src/middlewares/GlobalErrorHandling.js';
 
 const app: Express = express();
 app.use(express.json());
 app.use('/api/cart', cartRouter);
+app.use(globalErrorHandling);
 
 describe('Cart Endpoints', () => {
   let userToken: string, userId: string, productId: string, categoryId: string, subcategoryId: string, brandId: string;

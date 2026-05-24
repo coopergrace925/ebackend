@@ -7,8 +7,11 @@ import {
   deleteUserValidation,
   updateUserValidation,
 } from "./user.validation.js";
+import { allowedTo, protectedRoutes } from "../auth/auth.controller.js";
 
 const userRouter = express.Router();
+
+userRouter.use(protectedRoutes, allowedTo("admin"));
 
 userRouter
   .route("/")

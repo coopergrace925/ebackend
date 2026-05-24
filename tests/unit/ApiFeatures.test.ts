@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { ApiFeatures } from '../../src/utils/ApiFeatures.js';
 
 interface MockPrismaModel {
@@ -9,7 +10,7 @@ describe('ApiFeatures', () => {
 
   beforeEach(() => {
     mockPrismaModel = {
-      findMany: jest.fn().mockResolvedValue([])
+      findMany: jest.fn(() => Promise.resolve([]))
     };
   });
 

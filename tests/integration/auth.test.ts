@@ -2,10 +2,12 @@ import request from 'supertest';
 import express, { type Express } from 'express';
 import authRouter from '../../src/modules/auth/auth.routes.js';
 import { dbConnection, prisma } from '../../Database/dbConnection.js';
+import { globalErrorHandling } from '../../src/middlewares/GlobalErrorHandling.js';
 
 const app: Express = express();
 app.use(express.json());
 app.use('/api/auth', authRouter);
+app.use(globalErrorHandling);
 
 describe('Auth Endpoints', () => {
   beforeAll(async () => {

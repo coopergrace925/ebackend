@@ -5,7 +5,9 @@ dotenv.config({ path: '.env.test' });
 
 const config: Config = {
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/tests/setupEnv.ts'],
   coverageDirectory: 'coverage',
+  testPathIgnorePatterns: ['/node_modules/', '/dist/'],
   collectCoverageFrom: [
     'src/**/*.{ts,js}',
     '!src/**/*.test.{ts,js}',

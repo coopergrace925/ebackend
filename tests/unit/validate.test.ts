@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { validate } from '../../src/middlewares/validate.js';
 import Joi from 'joi';
 import type { Request, Response, NextFunction } from 'express';

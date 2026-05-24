@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { AppError } from '../../src/utils/AppError.js';
 import { catchAsyncError } from '../../src/utils/catchAsyncError.js';
 import type { Request, Response, NextFunction } from 'express';

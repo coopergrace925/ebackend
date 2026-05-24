@@ -24,5 +24,5 @@ orderRouter
 
   orderRouter.post('/checkOut/:id' ,protectedRoutes, allowedTo("user"),order.createCheckOutSession);
 
-  orderRouter.get('/all',order.getAllOrders);
+  orderRouter.get('/all', protectedRoutes, allowedTo("admin"), order.getAllOrders);
 export default orderRouter;

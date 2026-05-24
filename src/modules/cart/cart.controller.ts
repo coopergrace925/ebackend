@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { catchAsyncError } from "../../utils/catchAsyncError.js";
 import { AppError } from "../../utils/AppError.js";
 import { prisma } from "./../../../Database/dbConnection.js";
+import { evaluateCoupon } from "../../utils/promotionEngine.js";
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -10,22 +11,94 @@ interface AuthenticatedRequest extends Request {
   };
 }
 
-interface CartWithItems {
-  id: string;
-  userId: string;
-  items: Array<{ id: string; productId: string; quantity: number; price: number }>;
-  discount?: number | null;
-  totalPrice?: number | null;
-  totalPriceAfterDiscount?: number | null;
-  [key: string]: unknown;
-}
-
-function calcTotalPrice(cart: CartWithItems): number {
-  let totalPrice = 0;
-  cart.items.forEach((element) => {
-    totalPrice += element.quantity * element.price;
+async function recalculateCart(cartId: string): Promise<any> {
+  const cart = await prisma.cart.findUnique({
+    where: { id: cartId },
+    include: {
+      items: {
+        include: {
+          product: {
+            include: {
+              prices: true
+            }
+          }
+        }
+      },
+      coupon: true,
+      region: true
+    }
   });
-  return totalPrice;
+
+  if (!cart) return null;
+
+  // Sync / update item prices based on the cart's region
+  for (const item of cart.items) {
+    let resolvedPrice = item.product.price;
+    if (cart.regionId) {
+      const regionPrice = item.product.prices.find(p => p.regionId === cart.regionId);
+      if (regionPrice) {
+        resolvedPrice = regionPrice.amount;
+      }
+    }
+
+    if (item.price !== resolvedPrice) {
+      item.price = resolvedPrice; // update in-memory
+      await prisma.cartItem.update({
+        where: { id: item.id },
+        data: { price: resolvedPrice }
+      });
+    }
+  }
+
+  // Calculate base subtotal
+  let baseSubtotal = 0;
+  cart.items.forEach((item) => {
+    baseSubtotal += item.quantity * item.price;
+  });
+
+  let discount = 0;
+  let couponId = cart.couponId;
+
+  // Evaluate coupon rules if coupon exists
+  if (cart.coupon) {
+    try {
+      discount = evaluateCoupon(cart.coupon, cart.items);
+    } catch (error) {
+      console.log(`Coupon ${cart.coupon.code} invalidated for cart ${cart.id}:`, (error as Error).message);
+      couponId = null;
+      discount = 0;
+    }
+  }
+
+  // Apply tax
+  const taxRate = cart.region?.taxRate || 0;
+  const subtotalAfterDiscount = baseSubtotal - discount;
+  const taxTotal = subtotalAfterDiscount * taxRate;
+
+  const totalPrice = Number((baseSubtotal * (1 + taxRate)).toFixed(2));
+  const totalPriceAfterDiscount = Number((subtotalAfterDiscount + taxTotal).toFixed(2));
+
+  // Update cart database record
+  const updatedCart = await prisma.cart.update({
+    where: { id: cartId },
+    data: {
+      totalPrice,
+      totalPriceAfterDiscount,
+      discount,
+      couponId
+    },
+    include: {
+      items: {
+        include: {
+          product: true
+        }
+      },
+      coupon: true,
+      region: true
+    }
+  });
+
+  return updatedCart;
 }
 
 const addProductToCart = catchAsyncError(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -39,28 +112,59 @@ const addProductToCart = catchAsyncError(async (req: AuthenticatedRequest, res: 
   let cart = await prisma.cart.findUnique({
     where: { userId: req.user.id },
     include: { items: true }
-  }) as CartWithItems | null;
+  });
+
+  // Resolve regionId
+  let regionId = req.body.regionId || cart?.regionId;
+  if (!regionId) {
+    const firstRegion = await prisma.region.findFirst();
+    if (firstRegion) {
+      regionId = firstRegion.id;
+    }
+  }
+
+  // Resolve product price based on region
+  let resolvedPrice = product.price;
+  if (regionId) {
+    const regionPrice = await prisma.productPrice.findUnique({
+      where: {
+        productId_regionId: {
+          productId: req.body.productId,
+          regionId
+        }
+      }
+    });
+    if (regionPrice) {
+      resolvedPrice = regionPrice.amount;
+    }
+  }
 
   if (!cart) {
-    cart = await prisma.cart.create({
+    const newCart = await prisma.cart.create({
       data: {
         userId: req.user.id,
+        regionId,
         items: {
           create: [{
             productId: req.body.productId,
             quantity: req.body.quantity || 1,
-            price: product.price
+            price: resolvedPrice
           }]
         }
       },
       include: { items: true }
-    }) as CartWithItems;
-    cart.totalPrice = calcTotalPrice(cart);
+    });
+    const updated = await recalculateCart(newCart.id);
+    return res.status(201).json({ message: "success", result: updated });
+  }
+
+  // If cart already exists but doesn't have region, or region changes, update it
+  if (req.body.regionId && req.body.regionId !== cart.regionId) {
     await prisma.cart.update({
       where: { id: cart.id },
-      data: { totalPrice: cart.totalPrice }
+      data: { regionId: req.body.regionId }
     });
-    return res.status(201).json({ message: "success", result: cart });
+    cart.regionId = req.body.regionId;
   }
 
   const existingItem = cart.items.find(item => item.productId === req.body.productId);
@@ -68,7 +172,10 @@ const addProductToCart = catchAsyncError(async (req: AuthenticatedRequest, res: 
   if (existingItem) {
     await prisma.cartItem.update({
       where: { id: existingItem.id },
-      data: { quantity: existingItem.quantity + (req.body.quantity || 1) }
+      data: {
+        quantity: existingItem.quantity + (req.body.quantity || 1),
+        price: resolvedPrice
+      }
     });
   } else {
     await prisma.cartItem.create({
@@ -76,52 +183,33 @@ const addProductToCart = catchAsyncError(async (req: AuthenticatedRequest, res: 
         cartId: cart.id,
         productId: req.body.productId,
         quantity: req.body.quantity || 1,
-        price: product.price
+        price: resolvedPrice
       }
     });
   }
 
-  cart = await prisma.cart.findUnique({
-    where: { id: cart.id },
-    include: { items: true }
-  }) as CartWithItems | null;
-  
-  const totalPrice = calcTotalPrice(cart!);
-  const totalPriceAfterDiscount = cart!.discount 
-    ? totalPrice - (totalPrice * cart!.discount) / 100 
-    : null;
-
-  await prisma.cart.update({
-    where: { id: cart!.id },
-    data: { totalPrice, totalPriceAfterDiscount }
-  });
-
-  res.status(201).json({ message: "success", result: cart });
+  const updated = await recalculateCart(cart.id);
+  res.status(201).json({ message: "success", result: updated });
 });
 
 const removeProductFromCart = catchAsyncError(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  const item = await prisma.cartItem.findUnique({
+    where: { id: req.params.id as string }
+  });
+  if (!item) return next(new AppError("Cart item not found", 404));
+
   await prisma.cartItem.delete({
     where: { id: req.params.id as string }
-  }).catch(() => null);
+  });
 
   const cart = await prisma.cart.findUnique({
-    where: { userId: req.user.id },
-    include: { items: true }
-  }) as CartWithItems | null;
+    where: { userId: req.user.id }
+  });
 
   if (!cart) return next(new AppError("Cart not found", 404));
 
-  const totalPrice = calcTotalPrice(cart);
-  const totalPriceAfterDiscount = cart.discount 
-    ? totalPrice - (totalPrice * cart.discount) / 100 
-    : null;
-
-  await prisma.cart.update({
-    where: { id: cart.id },
-    data: { totalPrice, totalPriceAfterDiscount }
-  });
-
-  res.status(200).json({ message: "success", cart });
+  const updated = await recalculateCart(cart.id);
+  res.status(200).json({ message: "success", cart: updated });
 });
 
 const updateProductQuantity = catchAsyncError(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -134,9 +222,11 @@ const updateProductQuantity = catchAsyncError(async (req: AuthenticatedRequest, 
   const cart = await prisma.cart.findUnique({
     where: { userId: req.user.id },
     include: { items: true }
-  }) as CartWithItems | null;
+  });
 
-  const item = cart!.items.find(elm => elm.productId === (req.params.id as string));
+  if (!cart) return next(new AppError("Cart not found", 404));
+
+  const item = cart.items.find(elm => elm.productId === (req.params.id as string));
   
   if (item) {
     await prisma.cartItem.update({
@@ -145,22 +235,8 @@ const updateProductQuantity = catchAsyncError(async (req: AuthenticatedRequest, 
     });
   }
 
-  const updatedCart = await prisma.cart.findUnique({
-    where: { id: cart!.id },
-    include: { items: true }
-  }) as CartWithItems | null;
-
-  const totalPrice = calcTotalPrice(updatedCart!);
-  const totalPriceAfterDiscount = updatedCart!.discount 
-    ? totalPrice - (totalPrice * updatedCart!.discount) / 100 
-    : null;
-
-  await prisma.cart.update({
-    where: { id: cart!.id },
-    data: { totalPrice, totalPriceAfterDiscount }
-  });
-
-  res.status(201).json({ message: "success", cart: updatedCart });
+  const updated = await recalculateCart(cart.id);
+  res.status(201).json({ message: "success", cart: updated });
 });
 
 const applyCoupon = catchAsyncError(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -176,21 +252,26 @@ const applyCoupon = catchAsyncError(async (req: AuthenticatedRequest, res: Respo
 
   const cart = await prisma.cart.findUnique({
     where: { userId: req.user.id },
-    include: { items: true }
-  }) as CartWithItems | null;
-
-  const totalPrice = calcTotalPrice(cart!);
-  const totalPriceAfterDiscount = totalPrice - (totalPrice * coupon.discount) / 100;
-
-  await prisma.cart.update({
-    where: { id: cart!.id },
-    data: { 
-      discount: coupon.discount,
-      totalPriceAfterDiscount 
-    }
+    include: { items: { include: { product: true } } }
   });
 
-  res.status(201).json({ message: "success", cart });
+  if (!cart) return next(new AppError("Cart not found", 404));
+
+  try {
+    // Validate the coupon with cart items
+    evaluateCoupon(coupon, cart.items);
+    
+    // Save coupon connection first
+    await prisma.cart.update({
+      where: { id: cart.id },
+      data: { couponId: coupon.id }
+    });
+
+    const updated = await recalculateCart(cart.id);
+    res.status(201).json({ message: "success", cart: updated });
+  } catch (err: any) {
+    return next(new AppError(err.message, 400));
+  }
 });
 
 const getLoggedUserCart = catchAsyncError(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -199,7 +280,8 @@ const getLoggedUserCart = catchAsyncError(async (req: AuthenticatedRequest, res:
     include: { 
       items: {
         include: { product: true }
-      }
+      },
+      coupon: true
     }
   });
 

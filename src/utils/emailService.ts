@@ -42,3 +42,20 @@ export const sendPasswordResetEmail = async (email: string, token: string): Prom
     `,
   });
 };
+
+export const sendInviteEmail = async (email: string, token: string): Promise<void> => {
+  const inviteUrl = `${config.baseUrl}api/v1/invites/accept?token=${token}`;
+  
+  await transporter.sendMail({
+    from: config.email.from,
+    to: email,
+    subject: 'Invitation to Join the Admin Team',
+    html: `
+      <h1>You have been invited!</h1>
+      <p>You have been invited to register as an administrator on the e-commerce dashboard.</p>
+      <p>Click the link below to accept the invitation and set up your admin profile:</p>
+      <a href="${inviteUrl}">${inviteUrl}</a>
+      <p>This link expires in 24 hours.</p>
+    `,
+  });
+};
